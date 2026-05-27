@@ -1,0 +1,189 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums ────────────────────────────────────────────────
+
+enum Role {
+  USER
+  ADMIN
+  MANAGER
+}
+
+enum ProfileVisibility {
+  PUBLIC
+  PRIVATE
+  CONNECTIONS_ONLY
+}
+
+enum AccountType {
+  oauth
+  email
+  oidc
+}
+
+// ─── User ─────────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified DateTime?
+  name          String?
+  image         String?
+  role          Role      @default(USER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+  isActive      Boolean   @default(true)
+  deletedAt     DateTime? // soft delete
+
+  // Relations
+  profile       Profile?
+  accounts      Account[]
+  sessions      Session[]
+  auditLogs     AuditLog[]
+
+  @@index([email])
+  @@index([role])
+  @@map("users")
+}
+
+// ─── Profile ──────────────────────────────────────────────
+
+model Profile {
+  id           String            @id @default(cuid())
+  userId       String            @unique
+  bio          String?           @db.Text
+  headline     String?           @db.VarChar(160)
+  avatarUrl    String?
+  coverUrl     String?
+  phone        String?           @db.VarChar(30)
+  location     String?           @db.VarChar(120)
+  website      String?           @db.VarChar(255)
+  timezone     String?           @db.VarChar(60)
+  language     String            @default("en") @db.VarChar(10)
+  visibility   ProfileVisibility @default(PUBLIC)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  // Flexible JSON fields for extensibility
+  socialLinks    Json @default("{}")
+  // Shape: { twitter?, linkedin?, github?, instagram? }
+
+  preferences    Json @default("{}")
+  // Shape: { emailNotifications?, theme?, dashboardLayout? }
+
+  // Relations
+  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  socialAccounts   SocialAccount[]
+  activityLogs     ProfileActivityLog[]
+
+  @@index([userId])
+  @@index([visibility])
+  @@map("profiles")
+}
+
+// ─── Social Accounts (structured social links) ────────────
+
+model SocialAccount {
+  id        String   @id @default(cuid())
+  profileId String
+  platform  String   @db.VarChar(50) // "github", "linkedin", etc.
+  handle    String   @db.VarChar(100)
+  url       String   @db.VarChar(255)
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, platform])
+  @@index([profileId])
+  @@map("social_accounts")
+}
+
+// ─── Account (NextAuth — OAuth provider link) ─────────────
+
+model Account {
+  id                String      @id @default(cuid())
+  userId            String
+  type              AccountType
+  provider          String
+  providerAccountId String
+  refresh_token     String?     @db.Text
+  access_token      String?     @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?     @db.Text
+  session_state     String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+// ─── Session (NextAuth — DB sessions if used) ─────────────
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  createdAt    DateTime @default(now())
+
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionToken])
+  @@map("sessions")
+}
+
+// ─── Audit Log ────────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String   @db.VarChar(100) // "profile.update", "auth.login", etc.
+  entityType String?  @db.VarChar(50)  // "Profile", "User"
+  entityId   String?
+  oldValue   Json?
+  newValue   Json?
+  ipAddress  String?  @db.VarChar(45)
+  userAgent  String?  @db.Text
+  createdAt  DateTime @default(now())
+
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ─── Profile Activity Log ─────────────────────────────────
+
+model ProfileActivityLog {
+  id        String   @id @default(cuid())
+  profileId String
+  event     String   @db.VarChar(100) // "profile.viewed", "profile.edited"
+  metadata  Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@index([createdAt])
+  @@map("profile_activity_logs")
+}
